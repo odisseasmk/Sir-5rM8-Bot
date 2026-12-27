@@ -75,3 +75,31 @@ def test_r2_never_uses_railway_credentials(monkeypatch):
     monkeypatch.setenv("R2_ENDPOINT", "https://example.invalid")
     with pytest.raises(RuntimeError, match="R2 endpoint"):
         storage.storage_endpoint()
+
+
+@pytest.mark.parametrize("configured,expected", [
+    ("libsql://example.eu.turso.io", "https://example.eu.turso.io"),
+    ("https://example.eu.turso.io", "https://example.eu.turso.io"),
+    ("libsql://other.invalid", "libsql://other.invalid"),
+])
+def test_hosted_turso_uses_https(configured, expected, monkeypatch):
+    from db import turso_client as connector
+
+    monkeypatch.setenv("TURSO_DATABASE_URL", configured)
+    monkeypatch.setenv("TURSO_AUTH_TOKEN", "fixture")
+    with patch.object(connector, "_require_libsql") as module:
+        with connector.turso_client():
+            pass
+        module.return_value.create_client_sync.assert_called_once_with(url=expected, auth_token="fixture")
+        module.return_value.create_client_sync.return_value.close.assert_called_once()
+
+
+@pytest.mark.parametrize("variable", ["TOKEN", "DISCORD_TOKEN", "TURSO_ACTIVE", "R2_ACTIVE", "USE_TURSO"])
+def test_standby_refuses_live_configuration(variable):
+    from scripts import prepare_standby
+
+    with patch.dict(os.environ, {variable: "1"}, clear=True):
+        with patch.object(prepare_standby.files, "verify_r2_manifest") as inventory:
+            with pytest.raises(SystemExit, match="separate job"):
+                prepare_standby.prepare()
+            inventory.assert_not_called()

@@ -1,6 +1,6 @@
 # Sir-5rM8 storage
 
-The bot runs on Railway. Turso stores relational data. Cloudflare R2 holds the
+The bot runs on Railway. After activation Turso stores relational data and Cloudflare R2 holds the
 sticky message ID, Twitch state and cache snapshots. This migration preserves
 the four retired Karma tables without enabling any retired commands.
 
@@ -9,7 +9,9 @@ the four retired Karma tables without enabling any retired commands.
 Set secrets in Railway. Keep them out of source control and logs.
 
 * Set `TURSO_DATABASE_URL` and a database specific `TURSO_AUTH_TOKEN` with read
-  and write access. For the one-time transfer set `TRANSFER_TARGET_HOST` to the
+  and write access. Use HTTPS for the hosted database. The client also converts
+  the dashboard's `libsql://` scheme to HTTPS on Turso hosts.
+  For the one-time transfer set `TRANSFER_TARGET_HOST` to the
   exact host shown in the Turso dashboard, without a scheme. Leave `TURSO_ACTIVE=0` until the copy is verified.
 * Set `R2_ENDPOINT`, `R2_STATE_BUCKET`, `R2_ACCESS_KEY_ID` and
   `R2_SECRET_ACCESS_KEY`. Limit access to objects in the private
@@ -18,6 +20,22 @@ Set secrets in Railway. Keep them out of source control and logs.
   `STATE_BUCKET`, `STORAGE_ENDPOINT` and `STATE_*` keys. To use fresh Railway
   references for the read path set `SOURCE_ENDPOINT`, `SOURCE_ACCESS_KEY_ID`
   and `SOURCE_SECRET_ACCESS_KEY`. These variables never configure the bot.
+
+## Standby snapshot while the bot stays online
+
+Use a separate job with no Discord credentials, a short lived database token
+and both activation flags set to `0`. Set `EXPECTED_SOURCE_COUNTS` to a JSON
+object mapping every source table to its row count. For an existing private
+R2 copy with single part ETags, set `R2_MANIFEST_SHA256` to the SHA-256 digest
+of compact UTF-8 JSON containing sorted `[key, size, etag]` triples. Use the
+full authenticated listing without quotes around the ETag value itself.
+
+Run `python -m scripts.prepare_standby` once with restarts disabled. It compares
+all Railway files to the listing three times, checks the source counts and
+digest, imports only into an empty database, and compares all rows three times.
+Confirm the R2 listing is unchanged afterwards. The job needs no R2 key, does
+not start the bot and does not keep the copies synchronized. Recheck for
+changes with the writers paused before any later switch.
 
 ## Transfer
 

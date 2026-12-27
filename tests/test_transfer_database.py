@@ -114,6 +114,17 @@ class TransferTests(unittest.TestCase):
         self.assertNotIn("PRIVATE", str(error.exception))
         self.assertFalse(self.target.execute(tr.CATALOG).rows)
 
+    def test_changed_preflight_digest_blocks_writes(self):
+        with self.assertRaisesRegex(tr.TransferError, "changed since preflight"):
+            tr.transfer_database(apply=True, expected_digest="0" * 64)
+        self.remote.assert_not_called()
+
+    def test_active_target_blocks_import(self):
+        with patch.dict("os.environ", {"TURSO_ACTIVE": "1"}):
+            with self.assertRaisesRegex(tr.TransferError, "active database"):
+                tr.transfer_database(apply=True)
+        self.remote.assert_not_called()
+
     def test_changed_source_aborts(self):
         changed = deepcopy(self.rows)
         changed["twitch_stream_watchlist"] = []

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from typing import Any, Iterator
+from urllib.parse import urlsplit
 
 from db._base import get_turso_auth_token, get_turso_database_url
 
@@ -30,6 +31,11 @@ def turso_client() -> Iterator[Any]:
     token = get_turso_auth_token()
     if not url or not token:
         raise RuntimeError("TURSO_DATABASE_URL and TURSO_AUTH_TOKEN must be set")
+    # The hosted database accepts HTTPS batches but rejects the legacy
+    # WebSocket handshake implied by the dashboard's libsql:// scheme.
+    parsed = urlsplit(url)
+    if parsed.scheme == "libsql" and (parsed.hostname or "").endswith(".turso.io"):
+        url = parsed._replace(scheme="https").geturl()
     mod = _require_libsql()
     client = mod.create_client_sync(url=url, auth_token=token)
     try:
