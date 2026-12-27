@@ -71,3 +71,15 @@ Keep the originals intact. Before new writes, rollback is possible by
 disabling both flags and restoring the previous deployment and configuration.
 After any new writes, stop the bot and reconcile changed data before switching
 back. The original databases and buckets do not receive ongoing replicas.
+
+## Railway predeployment
+
+Run `python -m scripts.verify_storage` before launching with both backends
+enabled. Set `VERIFY_ORIGINALS_ONCE=1` for the first switch only. In this
+mode the predeploy job checks writes and cleanup with unique probe names,
+compares all object bodies by SHA-256 and compares all rows with the original
+database three times. Any failure blocks the switch before the new bot starts.
+Use fresh source bucket references as above. Set `VERIFY_ORIGINALS_ONCE=0`
+after success and clear the temporary source references. Later builds check
+the selected backends without connecting to either original. Leave the normal
+bot start command unchanged. An older copy is not a continuous backup.

@@ -253,24 +253,36 @@ class TwitchStream(commands.Cog):
             blob_state.cache_get, blob_state.TWITCH_PINGED_KEY
         )
 
-    async def _streamer_logins(self) -> list[str]:
+    async def _streamer_logins(self) -> list[str] | None:
+        """Return None on an unavailable Turso watchlist so the next poll retries."""
         if not self._streamers_ready:
             state = await asyncio.to_thread(
                 blob_state.cache_get, blob_state.TWITCH_WATCHLIST_KEY
             )
-            persisted = state.get("logins") if isinstance(state, dict) else None
+            cached = state.get("logins") if isinstance(state, dict) else None
             if isinstance(state, dict) and isinstance(state.get("ping_role_id"), int):
                 self.ping_role_id = state["ping_role_id"]
             if isinstance(state, dict) and isinstance(state.get("discord_channel_id"), int):
                 self.discord_channel_id = state["discord_channel_id"]
-            if not isinstance(persisted, list):
+            # The bucket owns the Discord routing, but a migrated list may
+            # predate removals. An empty Turso result is authoritative too.
+            from_turso = db.turso_active()
+            if not from_turso and isinstance(cached, list):
+                persisted = cached
+            else:
                 try:
                     persisted = await asyncio.to_thread(db.get_twitch_watchlist)
                 except Exception:
+                    if from_turso:
+                        logger.warning("Twitch watchlist unavailable. Skipping alerts until Turso recovers.")
+                        return None
                     logger.warning(
                         "Twitch: watchlist table unavailable; using config defaults"
                     )
                     persisted = []
+            # Turso startup is read-only. Keep the historical R2 watchlist
+            # and its routing intact until an explicit configuration change.
+            if not from_turso and not isinstance(cached, list):
                 await asyncio.to_thread(
                     blob_state.cache_replace,
                     blob_state.TWITCH_WATCHLIST_KEY,
@@ -293,6 +305,14 @@ class TwitchStream(commands.Cog):
             self._streamers_ready = True
         return self.streamers
 
+    async def _command_logins(self, interaction: discord.Interaction) -> list[str] | None:
+        logins = await self._streamer_logins()
+        if logins is None:
+            await interaction.response.send_message(
+                "The Twitch watchlist is unavailable. Please try again later.", ephemeral=True
+            )
+        return logins
+
     streamers_group = app_commands.Group(
         name="streamers", description="Manage the Twitch go-live watchlist"
     )
@@ -313,7 +333,9 @@ class TwitchStream(commands.Cog):
                 f"No valid Twitch login names were provided.{detail}", ephemeral=True
             )
             return
-        current = await self._streamer_logins()
+        current = await self._command_logins(interaction)
+        if current is None:
+            return
         already_present = [login for login in valid if login in current]
         to_add = [login for login in valid if login not in current]
         await interaction.response.defer(ephemeral=True)
@@ -361,7 +383,9 @@ class TwitchStream(commands.Cog):
                 ephemeral=True,
             )
             return
-        current = await self._streamer_logins()
+        current = await self._command_logins(interaction)
+        if current is None:
+            return
         role = (
             interaction.guild.get_role(self.ping_role_id)
             if self.ping_role_id and interaction.guild
@@ -396,7 +420,9 @@ class TwitchStream(commands.Cog):
                 "No valid Twitch login names were provided.", ephemeral=True
             )
             return
-        current = await self._streamer_logins()
+        current = await self._command_logins(interaction)
+        if current is None:
+            return
         removed = [login for login in valid if login in current and login not in TWITCH_CHANNELS]
         protected = [login for login in valid if login in TWITCH_CHANNELS]
         missing = [login for login in valid if login not in current]
@@ -461,7 +487,8 @@ class TwitchStream(commands.Cog):
                 "That channel is not in this server.", ephemeral=True
             )
             return
-        await self._streamer_logins()
+        if await self._command_logins(interaction) is None:
+            return
         self.ping_role_id = role.id
         self.discord_channel_id = channel.id
         await asyncio.to_thread(
