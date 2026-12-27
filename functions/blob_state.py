@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from uuid import uuid4
 from typing import Any
 
 import config
@@ -39,7 +40,7 @@ def probe_bucket_connection() -> tuple[bool, str]:
         if bucket and not storage.bucket_name_valid(bucket):
             return False, f"STATE_BUCKET is not a valid S3 bucket name ({bucket!r})"
         return False, "STATE_BUCKET or S3 credentials not configured"
-    probe_key = "state/_sir5rm8_connectivity_probe.json"
+    probe_key = f"state/_sir5rm8_connectivity_{uuid4().hex}.json"
     payload = {"ok": True}
     if not save_json(probe_key, payload):
         return False, "write to STATE_BUCKET failed (check credentials and endpoint)"

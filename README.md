@@ -73,7 +73,7 @@ Catch mass-spam bots by monitoring a dedicated trap channel. Anyone who posts th
 | `/streamers remove` | Remove saved Twitch logins from the watchlist *(Admin)* |
 | `/streamers setup` | Choose the Discord role and channel for go-live alerts *(Admin)* |
 
-Set `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`, then configure the alert role and channel with `/streamers setup`. Watchlist logins persist in Postgres (or JSON fallback) and are mirrored to `STATE_BUCKET`; go-live ping dedupe lives in the bucket.
+Set `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`, then configure the alert role and channel with `/streamers setup`. Watchlist logins persist in the active database and are mirrored to `STATE_BUCKET`; go-live ping dedupe lives in the bucket.
 
 ### Help & admin tools
 
@@ -101,20 +101,14 @@ pip install -r requirements.txt
 python main.py
 ```
 
-Optional storage: **Postgres** (`DATABASE_URL`) preferred, else Postgres REST — see [postgres/README.md](postgres/README.md).
-Database-backed runtime state is copied into versioned JSON envelopes under
-`data/cache/db/` and the configured dedicated Railway `STATE_BUCKET`. The
-database remains authoritative. Persisted values may serve during a
-configurable 10–30 second startup grace, then refresh in the background without
-blocking bot readiness; reconciliation repeats hourly by default.
+For [Turso and Cloudflare R2](turso/README.md), enable each backend only after
+the one-time transfer passes verification. Turso handles all database reads
+and writes when enabled, including the kill switch. Database caches seed from
+Turso and refresh hourly. The private R2 bucket holds state files and periodic
+cache snapshots. Each bot needs its own bucket and credentials.
 
-Cache timing is controlled by `JSON_CACHE_STARTUP_GRACE_SECONDS` (default `10`),
-`JSON_CACHE_STARTUP_JITTER_SECONDS` (default `20`),
-`JSON_CACHE_BUCKET_SNAPSHOT_SECONDS` (default `60`), and
-`JSON_CACHE_RECONCILE_SECONDS` (default `3600`). Changed in-memory values are
-snapshotted to the bucket every minute without querying Neon; authoritative Neon
-reads occur during startup verification and hourly reconciliation. Use a separate
-Sir-5rM8 state bucket rather than sharing another bot's credentials.
+When Turso is disabled, the bot uses [Postgres](postgres/README.md) if configured,
+then PostgREST or local JSON files. R2 and database selection are independent.
 
 **Developer:** After code changes without a full restart, bot owner or admins can run `!reload` in Discord to reload cogs and re-sync slash commands.
 

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import config
+from db._base import turso_active
 
 from functions import blob_state
 
@@ -130,6 +131,9 @@ def _load_bucket(name: str) -> _PersistedCopy | None:
 
 
 def _load_persisted(name: str) -> _PersistedCopy | None:
+    # Legacy snapshots can be months old. Seed Turso-backed data from Turso.
+    if turso_active():
+        return None
     local = _load_local(name)
     remote = _load_bucket(name)
     valid = [item for item in (local, remote) if item is not None]

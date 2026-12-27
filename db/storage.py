@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 import re
+
+import config
 from functools import lru_cache
 from typing import Any
 
@@ -20,6 +22,11 @@ def _env(*names: str) -> str:
 
 
 def storage_endpoint() -> str:
+    if config.R2_ACTIVE:
+        endpoint = _env("R2_ENDPOINT").rstrip("/")
+        if not re.fullmatch(r"https://[a-f0-9]{32}(?:\.eu|\.fedramp)?\.r2\.cloudflarestorage\.com", endpoint):
+            raise RuntimeError("Invalid R2 endpoint")
+        return endpoint
     return _env(
         "STORAGE_ENDPOINT",
         "AWS_ENDPOINT_URL_S3",
@@ -29,6 +36,8 @@ def storage_endpoint() -> str:
 
 
 def storage_region() -> str:
+    if config.R2_ACTIVE:
+        return "auto"
     return _env("STORAGE_REGION", "AWS_REGION", "AWS_DEFAULT_REGION") or "auto"
 
 
@@ -46,6 +55,8 @@ def use_s3_storage() -> bool:
     """True when an S3 endpoint plus credentials are configured."""
     if not storage_endpoint():
         return False
+    if config.R2_ACTIVE:
+        return bool(_env("R2_ACCESS_KEY_ID") and _env("R2_SECRET_ACCESS_KEY"))
     if _env("STATE_ACCESS_KEY_ID") and _env("STATE_SECRET_ACCESS_KEY"):
         return True
     return bool(
@@ -55,6 +66,8 @@ def use_s3_storage() -> bool:
 
 
 def _force_path_style() -> bool:
+    if config.R2_ACTIVE:
+        return True
     raw = _env("STORAGE_FORCE_PATH_STYLE", "AWS_S3_FORCE_PATH_STYLE").lower()
     if raw in ("1", "true", "yes", "on"):
         return True
@@ -64,11 +77,11 @@ def _force_path_style() -> bool:
 
 
 def _credentials_for_bucket(bucket: str) -> tuple[str, str] | None:
-    try:
-        import config as cfg
-    except Exception:
-        cfg = None
-    state_bucket = (getattr(cfg, "STATE_BUCKET", None) or "").strip() if cfg else ""
+    if config.R2_ACTIVE:
+        if bucket != config.STATE_BUCKET or not use_s3_storage():
+            return None
+        return _env("R2_ACCESS_KEY_ID"), _env("R2_SECRET_ACCESS_KEY")
+    state_bucket = config.STATE_BUCKET
     if state_bucket and state_bucket == (bucket or "").strip():
         key = _env("STATE_ACCESS_KEY_ID")
         secret = _env("STATE_SECRET_ACCESS_KEY")
@@ -93,6 +106,8 @@ def _s3_client(access_key: str, secret_key: str) -> Any:
         aws_access_key_id=access_key,
         aws_secret_access_key=secret_key,
         config=Config(
+            signature_version="s3v4",
+            request_checksum_calculation="when_required",
             s3={"addressing_style": "path" if _force_path_style() else "virtual"}
         ),
     )

@@ -1,48 +1,55 @@
-# Turso setup (standby)
+# Sir-5rM8 storage
 
-Sir-5rM8 can mirror bot state into **Turso** (libSQL) while **Neon/Postgres**
-remains the live backend via `DATABASE_URL`.
+The bot runs on Railway. Turso stores relational data. Cloudflare R2 holds the
+sticky message ID, Twitch state and cache snapshots. This migration preserves
+the four retired Karma tables without enabling any retired commands.
 
-## 1. Create a Turso database
+## Configuration
 
-Create a database in the [Turso console](https://turso.tech/) and note:
+Set secrets in Railway. Keep them out of source control and logs.
 
-- Database URL (`libsql://…`)
-- Auth token
+* Set `TURSO_DATABASE_URL` and a database specific `TURSO_AUTH_TOKEN` with read
+  and write access. For the one-time transfer set `TRANSFER_TARGET_HOST` to the
+  exact host shown in the Turso dashboard, without a scheme. Leave `TURSO_ACTIVE=0` until the copy is verified.
+* Set `R2_ENDPOINT`, `R2_STATE_BUCKET`, `R2_ACCESS_KEY_ID` and
+  `R2_SECRET_ACCESS_KEY`. Limit access to objects in the private
+  `sir-5rm8-memory` bucket. Leave `R2_ACTIVE=0` during migration.
+* Keep `DATABASE_URL` for the Neon source. The bucket copier reads the original
+  `STATE_BUCKET`, `STORAGE_ENDPOINT` and `STATE_*` keys. To use fresh Railway
+  references for the read path set `SOURCE_ENDPOINT`, `SOURCE_ACCESS_KEY_ID`
+  and `SOURCE_SECRET_ACCESS_KEY`. These variables never configure the bot.
 
-## 2. Environment
+## Transfer
 
-```env
-DATABASE_URL=postgresql://...          # Neon — still authoritative
-TURSO_DATABASE_URL=libsql://...
-TURSO_AUTH_TOKEN=...
-# TURSO_ACTIVE=0                       # omit or 0 = inactive (default)
+Run from the repository root in an environment with these credentials.
+The checks without flags do not write. The SQL rehearsal runs in memory.
+
+```sh
+python -m scripts.transfer_database
+python -m scripts.copy_state_bucket
 ```
 
-With only `TURSO_*` set, startup logs **Turso standby connection OK** and keeps
-using Postgres for reads/writes.
+Pause all writers before the final transfer. Check that the source is the
+expected Neon database and that the bucket inventory has no conflicts or extras.
 
-## 3. Schema + data migration
-
-```bash
-pip install -r requirements.txt
-
-python scripts/migrate_neon_to_turso.py --apply-schema
-python scripts/migrate_neon_to_turso.py                 # dry-run
-python scripts/migrate_neon_to_turso.py --apply-schema --apply
+```sh
+python -m scripts.copy_state_bucket --apply
+python -m scripts.transfer_database --apply
 ```
 
-Schema source: [`turso/schema.sql`](schema.sql).
+The object transfer creates only missing keys, probes read and write access
+and compares every byte by SHA-256 in three rounds. The database transfer
+checks precision with a temporary table. It creates the schema and inserts all
+rows in a single transaction on an empty database. A populated database must
+already match exactly. Conflicting data stops the transfer. Never force it.
 
-On Railway, run the same commands in a one-off shell with `DATABASE_URL` and
-`TURSO_*` set on the Sir-5rM8 service.
+Require three verified rounds from each command before enabling either
+backend. To repeat the comparisons while the bot is paused use
+`--verify-only` instead of `--apply`. Start `python main.py` with
+`TURSO_ACTIVE=1` and `R2_ACTIVE=1`. Verify the R2 probe, Turso schema,
+Discord connection, slash command sync and first cache refresh in Railway logs.
 
-## 4. Cutover (later)
-
-Full `db` backend on Turso is not enabled in this phase. When it ships:
-
-1. Verify Turso data matches Neon.
-2. Set `TURSO_ACTIVE=1`.
-3. Remove `DATABASE_URL`.
-
-Until then, leave `TURSO_ACTIVE` unset.
+Keep the originals intact. Before new writes, rollback is possible by
+disabling both flags and restoring the previous deployment and configuration.
+After any new writes, stop the bot and reconcile changed data before switching
+back. The original databases and buckets do not receive ongoing replicas.
