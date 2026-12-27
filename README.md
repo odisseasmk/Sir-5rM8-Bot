@@ -18,6 +18,8 @@
 
 ---
 
+Sir-5rM8 is a Discord bot for ARK: Survival Ascended communities. Use it to follow official PvE rates, check server status, and receive game notifications or Twitch alerts. See the [companion website](https://sir-5rm8.w0nd3r.com) for help getting started.
+
 ## Add to Your Server
 
 **Invite Sir-5rM8 to your Discord server** — no setup required. Just add the bot and start with `/help`.
