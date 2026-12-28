@@ -10,7 +10,7 @@
 
 # **Sir-5rM8**
 
-**Version:** 1.8.0
+See the [changelog](Changelog.md) for release history.
 
 ### *Making the community better, one command at a time.*
 
@@ -75,7 +75,7 @@ Catch mass-spam bots by monitoring a dedicated trap channel. Anyone who posts th
 | `/streamers remove` | Remove saved Twitch logins from the watchlist *(Admin)* |
 | `/streamers setup` | Choose the Discord role and channel for go-live alerts *(Admin)* |
 
-Set `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`, then configure the alert role and channel with `/streamers setup`. Watchlist logins persist in Postgres (or JSON fallback) and are mirrored to `STATE_BUCKET`; go-live ping dedupe lives in the bucket.
+Set `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`, then configure the alert role and channel with `/streamers setup`. The bot caches its watchlist and the stream IDs it has announced. A configured state bucket preserves those IDs across restarts.
 
 ### Help & admin tools
 
@@ -84,7 +84,7 @@ Set `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`, then configure the alert role a
 | `/help` | Setup guide and command reference |
 | `/say [message]` | Repeats a message *(Admin)* |
 | `/sync-commands` | Refresh slash commands *(Admin)* |
-| `/killswitch on\|off` | Owner only: hard-block all slash commands except `/killswitch` (persisted when `DATABASE_URL` is set) |
+| `/killswitch on\|off` | Owner only: hard-block all slash commands except `/killswitch` (persisted with a configured remote database) |
 
 ### Coming soon features
 
@@ -96,16 +96,19 @@ Set `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`, then configure the alert role a
 
 ## Self-hosting
 
-**Requirements:** Python **3.11+**, a Discord bot token in `.env` (`TOKEN=...`).
+Use Python 3.12 to match `.python-version`. Enable Server Members Intent in the Discord Developer Portal. Copy [.env.example](.env.example) to `.env` and set `TOKEN` to the bot token.
 
 ```bash
 pip install -r requirements.txt
 python main.py
 ```
 
-Optional storage: **Postgres** (`DATABASE_URL`) preferred, else Postgres REST — see [postgres/README.md](postgres/README.md).
+For persistent settings, configure `DATABASE_URL` and follow the [PostgreSQL setup](postgres/README.md). PostgREST is the fallback. The [Turso tools](turso/README.md) support copying data and checking the connection. In this revision, `main.py` warns when `TURSO_ACTIVE` is enabled. Keep it unset for normal operation.
+
+For an S3-compatible state cache, set `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STATE_BUCKET`, `STATE_ACCESS_KEY_ID` and `STATE_SECRET_ACCESS_KEY` for a dedicated bucket.
+
 Database-backed runtime state is copied into versioned JSON envelopes under
-`data/cache/db/` and the configured dedicated Railway `STATE_BUCKET`. The
+`data/cache/db/` and the configured `STATE_BUCKET`. The
 database remains authoritative. Persisted values may serve during a
 configurable 10–30 second startup grace, then refresh in the background without
 blocking bot readiness; reconciliation repeats hourly by default.
@@ -114,11 +117,10 @@ Cache timing is controlled by `JSON_CACHE_STARTUP_GRACE_SECONDS` (default `10`),
 `JSON_CACHE_STARTUP_JITTER_SECONDS` (default `20`),
 `JSON_CACHE_BUCKET_SNAPSHOT_SECONDS` (default `60`), and
 `JSON_CACHE_RECONCILE_SECONDS` (default `3600`). Changed in-memory values are
-snapshotted to the bucket every minute without querying Neon; authoritative Neon
-reads occur during startup verification and hourly reconciliation. Use a separate
-Sir-5rM8 state bucket rather than sharing another bot's credentials.
+snapshotted to the bucket every minute without querying the database. Database
+reads occur during startup verification and hourly reconciliation. 
 
-**Developer:** After code changes without a full restart, bot owner or admins can run `!reload` in Discord to reload cogs and re-sync slash commands.
+Restart the bot after code changes. Administrators can use `/sync-commands` to refresh Discord command registration. For local checks, install `requirements-dev.txt` and run `python -m pytest`.
 
 ---
 
