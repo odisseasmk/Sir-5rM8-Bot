@@ -5,7 +5,6 @@ import logging
 import os
 import random
 import sys
-import time
 
 import discord
 from discord.ext import tasks, commands
@@ -98,12 +97,16 @@ def _validate_env() -> None:
     from functions.blob_state import probe_bucket_connection, state_bucket_configured
 
     bucket_raw = (config.STATE_BUCKET or "").strip()
+    if config.R2_ACTIVE and not state_bucket_configured():
+        sys.exit("R2 configuration is invalid")
     if state_bucket_configured():
-        logger.info("Object cache: Railway bucket (%s)", config.STATE_BUCKET)
+        logger.info("Object cache: %s (%s)", "R2" if config.R2_ACTIVE else "Railway", config.STATE_BUCKET)
         ok, detail = probe_bucket_connection()
         if ok:
             logger.info("Object cache probe: %s", detail)
         else:
+            if config.R2_ACTIVE:
+                sys.exit("R2 probe failed. " + detail)
             logger.warning("Object cache probe failed: %s", detail)
     elif bucket_raw:
         if storage.looks_like_railway_template(bucket_raw):
@@ -123,7 +126,13 @@ def _validate_env() -> None:
                 "ASA cache will stay in-memory only"
             )
 
-    if db.use_postgres():
+    if db.turso_active():
+        db.check_connection()
+        checks = db.check_schema()
+        if not all(ok for _, ok, _ in checks):
+            sys.exit("Turso schema check failed")
+        logger.info("Storage backend: Turso. Connection and %d tables verified", len(checks))
+    elif db.use_postgres():
         logger.info("Storage backend: Postgres")
         try:
             db.check_connection()
@@ -179,14 +188,7 @@ def _validate_env() -> None:
     else:
         logger.info("Storage backend: JSON files (%s)", config.DATA_DIR)
 
-    from db import turso_active, turso_configured
-
-    if turso_active():
-        logger.warning(
-            "TURSO_ACTIVE is set but Turso is not wired as the storage backend yet; "
-            "keep using DATABASE_URL until the turso backend ships."
-        )
-    elif turso_configured():
+    if not db.turso_active() and db.turso_configured():
         try:
             from db.turso_client import check_connection
 

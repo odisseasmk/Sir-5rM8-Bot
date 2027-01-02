@@ -12,8 +12,16 @@ load_dotenv(interpolate=False)
 PROJECT_ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("DATA_DIR", PROJECT_ROOT / "data"))
 
-# Railway Storage Bucket (S3) for ASA cache + sticky message ids
-STATE_BUCKET = (os.environ.get("STATE_BUCKET") or "").strip()
+# Separate credentials let us switch back without modifying the original bucket.
+R2_ACTIVE = os.environ.get("R2_ACTIVE", "0").strip()
+if R2_ACTIVE not in {"0", "1"}:
+    raise RuntimeError("Use 0 or 1 for R2_ACTIVE")
+R2_ACTIVE = R2_ACTIVE == "1"
+STATE_BUCKET = os.environ.get("R2_STATE_BUCKET" if R2_ACTIVE else "STATE_BUCKET", "").strip()
+if R2_ACTIVE and (not STATE_BUCKET or not all(os.getenv(name, "").strip() for name in (
+    "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ENDPOINT"
+))):
+    raise RuntimeError("Incomplete R2 configuration")
 ASA_BUCKET_FLUSH_SECONDS = int(os.environ.get("ASA_BUCKET_FLUSH_SECONDS", "300"))
 JSON_CACHE_STARTUP_GRACE_SECONDS = max(
     0.0, float(os.environ.get("JSON_CACHE_STARTUP_GRACE_SECONDS", "10"))

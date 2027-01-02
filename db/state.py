@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
 from typing import Any
 
-from db._base import use_postgres
+from db._base import turso_active, use_postgres
 
 logger = logging.getLogger("db.state")
 
@@ -19,17 +18,23 @@ def killswitch_key() -> str:
 
 
 def get_state_sync(key: str) -> dict[str, Any]:
-    if not use_postgres():
+    if turso_active():
+        from db.turso import get_runtime_state_sync
+    elif use_postgres():
+        from db.postgres import get_runtime_state_sync
+    else:
         return {}
-    from db.postgres import get_runtime_state_sync
 
     return get_runtime_state_sync(key)
 
 
 def set_state_sync(key: str, value: dict[str, Any]) -> None:
-    if not use_postgres():
-        raise RuntimeError("bot_runtime_state requires DATABASE_URL")
-    from db.postgres import set_runtime_state_sync
+    if turso_active():
+        from db.turso import set_runtime_state_sync
+    elif use_postgres():
+        from db.postgres import set_runtime_state_sync
+    else:
+        raise RuntimeError("bot_runtime_state requires a database")
 
     set_runtime_state_sync(key, value)
 

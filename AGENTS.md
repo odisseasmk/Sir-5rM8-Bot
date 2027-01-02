@@ -29,7 +29,7 @@ Defined in `commands/core/extensions.py` (`COG_EXTENSIONS`):
 |---------|-----|-------|
 | `/help` | `commands.core.help` | Setup guide |
 | `/sync-commands` | `commands.core.sync_commands` | Admin only |
-| `/killswitch` | `commands.core.killswitch` | Owner only: hard-block all slash commands except `/killswitch` (`on` / `off`); persisted in `bot_runtime_state` when `DATABASE_URL` is set |
+| `/killswitch` | `commands.core.killswitch` | Owner only: hard-block all slash commands except `/killswitch` (`on` / `off`); persisted in `bot_runtime_state` when Turso or Postgres is active |
 | `/say`, `/set_rate_channel`, `/rate_channel_status`, `/clear_rate_channel` | `commands.core.admin` | Admin tools |
 | `/rates` | `commands.community.rates` | Live ASA rates; Subscribe / Unsubscribe rate-alert role |
 | `/serverstatus` | `commands.community.server` | Official-list status + occupancy; BM uptime graph fallback |
@@ -39,7 +39,7 @@ Defined in `commands/core/extensions.py` (`COG_EXTENSIONS`):
 
 No user-facing prefix commands.
 
-**Kill switch:** While `/killswitch` is on, only that command is accepted; rate loops, bothunter, and other listeners keep running. State is stored in `bot_runtime_state` when Postgres is configured.
+**Kill switch:** While `/killswitch` is on, only that command is accepted; rate loops, bothunter, and other listeners keep running. State is stored in `bot_runtime_state` when Turso or Postgres is configured.
 
 ## Environment variables
 
@@ -49,14 +49,14 @@ No user-facing prefix commands.
 |----------|---------|
 | `TOKEN` | Discord bot token |
 
-### Postgres (optional — JSON fallback when unset)
+### Database selection
 
 | Variable | Purpose |
 |----------|---------|
-| `DATABASE_URL` | Postgres connection string (**preferred** when set) |
-| `TURSO_DATABASE_URL` | Turso libSQL URL (standby mirror; inactive unless `TURSO_ACTIVE=1`) |
+| `DATABASE_URL` | Postgres connection string (source during migration, used only when Turso is inactive) |
+| `TURSO_DATABASE_URL` | Turso libSQL URL (inactive unless `TURSO_ACTIVE=1`) |
 | `TURSO_AUTH_TOKEN` | Turso database auth token |
-| `TURSO_ACTIVE` | `1` to select Turso (not wired yet — keep unset for standby only) |
+| `TURSO_ACTIVE` | `1` to select the verified Turso database |
 | `POSTGREST_URL` | Postgres REST project URL (used only if no `DATABASE_URL`) |
 | `POSTGREST_KEY` | Per-bot JWT (`role=bot_sir5rm8`) or admin key |
 | `POSTGREST_JWT` + `POSTGREST_ANON_KEY` | Alternative JWT auth pair |
@@ -100,7 +100,7 @@ No user-facing prefix commands.
 
 ## Database
 
-**Preferred:** Postgres via `DATABASE_URL` — see **`postgres/README.md`**.
+**Preferred:** [Turso and R2](turso/README.md). Legacy Postgres via `DATABASE_URL` — see **`postgres/README.md`**.
 
 **Legacy REST:** Shared **Discord Bots** project (`msksvvopixdaqhvdewvw`), role **`bot_sir5rm8`**.
 
@@ -141,7 +141,7 @@ BattleMetrics remains optional for the uptime chart (official list has no histor
 
 ## Reliability notes
 
-- Prefer `DATABASE_URL` (Postgres) when set; else Postgres REST; else JSON files under `data/`.
+- With TURSO_ACTIVE=1, use only Turso for SQL. R2_ACTIVE=1 restricts object operations to the dedicated R2 bucket. Preserve legacy configuration until rollback is no longer needed.
 - When `STATE_BUCKET` + Railway S3 credentials are set, use a dedicated Sir-5rM8 bucket. Objects live under `cache/` and `state/`; do not share another bot's bucket credentials.
 - Database-backed runtime state has versioned JSON copies under `data/cache/db/` and `cache/db/` in `STATE_BUCKET`. Changed loaded keys are coalesced into bucket snapshots every minute without a Neon read. The database is authoritative; startup verification is delayed about 10–30 seconds without blocking ready, then repeats hourly by default.
 - Cache compound mutations must use `json_db_cache.update`; failed persistence remains dirty and is retried during reconciliation. Cache statistics stay process-local.

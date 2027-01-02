@@ -40,10 +40,10 @@ EXPECTED_SCHEMA: dict[str, list[str]] = {
         "session_name",
         "created_at",
     ],
-    "guild_ark_notifications": ["guild_id", "channel_id"],
+    "guild_ark_notifications": ["guild_id", "channel_id", "last_message_id"],
     "ark_notification_state": ["id", "previous_text"],
     "twitch_stream_pinged": ["twitch_login", "stream_id"],
-    "twitch_stream_watchlist": ["twitch_login"],
+    "twitch_stream_watchlist": ["twitch_login", "created_at"],
     "bot_runtime_state": ["key", "value", "updated_at"],
 }
 
@@ -76,10 +76,12 @@ def turso_configured() -> bool:
 
 def turso_active() -> bool:
     """Turso is the storage backend only when explicitly enabled."""
-    if not turso_configured():
-        return False
     flag = _first_env("TURSO_ACTIVE", "USE_TURSO").lower()
-    return flag in ("1", "true", "yes", "on")
+    if flag in ("", "0", "false", "no", "off"):
+        return False
+    if flag not in ("1", "true", "yes", "on") or not turso_configured():
+        raise RuntimeError("Check TURSO_ACTIVE, TURSO_DATABASE_URL and TURSO_AUTH_TOKEN")
+    return True
 
 
 def get_postgrest_url() -> str:
@@ -99,13 +101,13 @@ def get_postgrest_anon_key() -> str:
 
 
 def use_postgres() -> bool:
-    """Prefer Postgres when DATABASE_URL is set."""
-    return bool(get_database_url())
+    """Use Postgres only while Turso is inactive."""
+    return not turso_active() and bool(get_database_url())
 
 
 def use_postgrest() -> bool:
     """Postgres REST fallback when DATABASE_URL is unset."""
-    if use_postgres():
+    if turso_active() or use_postgres():
         return False
     if not get_postgrest_url():
         return False
@@ -145,6 +147,13 @@ def check_schema() -> list[tuple[str, bool, Optional[str]]]:
     if not EXPECTED_SCHEMA:
         return []
 
+    if turso_active():
+        from db.turso_client import turso_client
+
+        with turso_client() as client:
+            client.batch([(f"SELECT {', '.join(cols)} FROM {table} LIMIT 0", [])
+                          for table, cols in EXPECTED_SCHEMA.items()])
+        return [(name, True, None) for name in EXPECTED_SCHEMA]
     if use_postgres():
         return _check_schema_postgres()
     if not use_postgrest():

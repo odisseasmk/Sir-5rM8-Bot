@@ -93,6 +93,7 @@ def snapshot_is_fresh(snapshot: AsaSnapshot | None, *, ttl_seconds: int | None =
 def _hydrate_from_bucket() -> None:
     """Load last-known official list from STATE_BUCKET after a process restart."""
     global _snapshot, _last_good, _network, _announcement
+    import config
     from functions.asa_client import parse_server_list
     from functions.blob_state import ASA_CACHE_KEY, load_json, state_bucket_configured
 
@@ -109,6 +110,12 @@ def _hydrate_from_bucket() -> None:
             fetched_at = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
         except ValueError:
             fetched_at = None
+    if config.R2_ACTIVE:
+        if fetched_at is None or fetched_at.tzinfo is None:
+            return
+        age = (datetime.now(timezone.utc) - fetched_at).total_seconds()
+        if not 0 <= age <= config.ASA_STALE_SECONDS:
+            return
     snap = parse_server_list(raw_servers, now=fetched_at)
     if not snap.fetch_ok or not snap.server_count:
         return
@@ -131,7 +138,10 @@ def _hydrate_from_bucket() -> None:
             _last_good = snap
             _snapshot = snap
             _network = network
-            _announcement = announcement
+            # R2 may hold a historical copy. Only a live poll can authorize
+            # sending an ARK announcement after startup.
+            if not config.R2_ACTIVE:
+                _announcement = announcement
             logger.info(
                 "ASA cache hydrated from STATE_BUCKET (%s servers)",
                 snap.server_count,

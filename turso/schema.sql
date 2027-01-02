@@ -1,5 +1,5 @@
 -- Sir-5rM8 schema for Turso (libSQL / SQLite).
--- Apply: python scripts/migrate_neon_to_turso.py --apply-schema
+-- During migration the copier creates tables and imports rows in one transaction.
 
 PRAGMA foreign_keys = ON;
 
@@ -104,3 +104,38 @@ CREATE TABLE IF NOT EXISTS bot_runtime_state (
   value      TEXT NOT NULL DEFAULT '{}',
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
+-- Retain historical data for a complete migration. The retired commands stay disabled.
+CREATE TABLE IF NOT EXISTS karma_balances (
+  user_id TEXT PRIMARY KEY NOT NULL,
+  balance INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS karma_cooldowns (
+  giver_id TEXT NOT NULL,
+  receiver_id TEXT NOT NULL,
+  last_given TEXT NOT NULL,
+  PRIMARY KEY (giver_id, receiver_id)
+);
+
+CREATE TABLE IF NOT EXISTS karma_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  action TEXT NOT NULL,
+  amount INTEGER NOT NULL DEFAULT 1,
+  by_name TEXT,
+  giver_id TEXT,
+  admin_id TEXT,
+  reason TEXT
+);
+
+CREATE TABLE IF NOT EXISTS karma_global_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  cooldown_hours INTEGER NOT NULL DEFAULT 24,
+  history_limit INTEGER NOT NULL DEFAULT 10
+);
+
+CREATE INDEX IF NOT EXISTS idx_karma_events_user_created
+  ON karma_events(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_karma_events_remove_created
+  ON karma_events(action, created_at DESC) WHERE action = 'remove';

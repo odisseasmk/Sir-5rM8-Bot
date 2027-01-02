@@ -13,7 +13,51 @@ from db._base import (  # noqa: F401
     use_postgrest,
 )
 
-if use_postgres():
+def use_remote_db() -> bool:
+    """Backends with a persistent kill switch."""
+    return turso_active() or use_postgres()
+
+
+if turso_active():
+    from db.turso import (  # noqa: F401
+        add_twitch_watchlist,
+        add_up_notify,
+        check_connection,
+        clear_bothunter_config,
+        clear_rate_notification,
+        clear_ark_notification,
+        clear_up_notify,
+        get_bothunter_channel_map,
+        get_bothunter_config,
+        get_bothunter_configs,
+        get_bothunter_moderated_count,
+        get_previous_rate_values,
+        get_previous_ark_notice,
+        get_rate_notification,
+        get_rate_notification_channels,
+        get_ark_notification,
+        get_ark_notification_channels,
+        get_server_player_history,
+        get_twitch_pinged,
+        get_twitch_watchlist,
+        list_up_notify_keys,
+        list_up_notify_watchers,
+        list_up_notify_watchers_all,
+        list_watched_server_keys,
+        log_bothunter_event,
+        prune_server_samples,
+        record_server_sample,
+        remove_twitch_watchlist,
+        save_previous_rate_values,
+        save_previous_ark_notice,
+        set_bothunter_config,
+        set_rate_notification,
+        set_ark_notification,
+        set_ark_notice_last_message,
+        set_twitch_pinged,
+        watch_server,
+    )
+elif use_postgres():
     from db.postgres import (  # noqa: F401
         add_twitch_watchlist,
         add_up_notify,

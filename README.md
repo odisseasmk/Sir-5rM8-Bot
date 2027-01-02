@@ -103,12 +103,12 @@ pip install -r requirements.txt
 python main.py
 ```
 
-For persistent settings, configure `DATABASE_URL` and follow the [PostgreSQL setup](postgres/README.md). PostgREST is the fallback. The [Turso tools](turso/README.md) support copying data and checking the connection. In this revision, `main.py` warns when `TURSO_ACTIVE` is enabled. Keep it unset for normal operation.
+For [Turso and Cloudflare R2](turso/README.md), configure `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` for a database with the [Sir-5rM8 schema](turso/schema.sql). Set `R2_ENDPOINT`, `R2_STATE_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` for a dedicated private bucket. After verifying the data, set `TURSO_ACTIVE=1` and `R2_ACTIVE=1`. Turso handles all database reads and writes, including the kill switch. R2 holds state files and cache snapshots. Production runs `python -m scripts.verify_storage` before startup.
 
-For an S3-compatible state cache, set `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STATE_BUCKET`, `STATE_ACCESS_KEY_ID` and `STATE_SECRET_ACCESS_KEY` for a dedicated bucket.
+The two flags are independent. With Turso disabled, the bot uses [PostgreSQL](postgres/README.md), PostgREST or local JSON according to its configuration. With R2 disabled, the legacy S3 cache uses `STORAGE_ENDPOINT`, `STORAGE_REGION`, `STATE_BUCKET`, `STATE_ACCESS_KEY_ID` and `STATE_SECRET_ACCESS_KEY`.
 
 Database-backed runtime state is copied into versioned JSON envelopes under
-`data/cache/db/` and the configured `STATE_BUCKET`. The
+`data/cache/db/` and the configured state bucket. The
 database remains authoritative. Persisted values may serve during a
 configurable 10–30 second startup grace, then refresh in the background without
 blocking bot readiness; reconciliation repeats hourly by default.
@@ -118,7 +118,7 @@ Cache timing is controlled by `JSON_CACHE_STARTUP_GRACE_SECONDS` (default `10`),
 `JSON_CACHE_BUCKET_SNAPSHOT_SECONDS` (default `60`), and
 `JSON_CACHE_RECONCILE_SECONDS` (default `3600`). Changed in-memory values are
 snapshotted to the bucket every minute without querying the database. Database
-reads occur during startup verification and hourly reconciliation. 
+reads occur during startup verification and hourly reconciliation.
 
 Restart the bot after code changes. Administrators can use `/sync-commands` to refresh Discord command registration. For local checks, install `requirements-dev.txt` and run `python -m pytest`.
 
